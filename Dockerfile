@@ -1,3 +1,11 @@
+FROM node:20-bookworm-slim AS assets
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY vite.config.js ./
+COPY resources ./resources
+RUN npm run build
+
 FROM php:8.3-apache
 
 RUN apt-get update && apt-get install -y \
@@ -9,15 +17,13 @@ RUN apt-get update && apt-get install -y \
 WORKDIR /var/www/html
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
-
 COPY . /var/www/html
+COPY --from=assets /app/public/build /var/www/html/public/build
 
-RUN composer install --no-dev --optimize-autoloader --no-interaction && \
-    npm ci && npm run build && \
-    rm -rf /var/www/html/node_modules
+RUN composer install --no-dev --optimize-autoloader --no-interaction
 
-RUN sed -i 's|DocumentRoot /var/www/html|DocumentRoot /var/www/html/public|' /etc/apache2/sites-available/000-default.conf && \
-    sed -i 's|<Directory /var/www/>|<Directory /var/www/html/public>|' /etc/apache2/apache2.conf
+RUN sed -i 's|DocumentRoot /var/www/html|DocumentRoot /var/www/html/public|' /etc/apache2/sites-available/000-default.conf
+RUN printf '<Directory /var/www/html/public>\n    AllowOverride All\n    Require all granted\n</Directory>\n' >> /etc/apache2/apache2.conf
 
 RUN chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache
 
